@@ -1,8 +1,8 @@
 {
   "name": "voice-briefing",
   "displayName": "Voice Briefing",
-  "version": "1.0.0",
-  "description": "Adds a one-click inline Speaker Icon audio player beneath Antigravity replies so you can listen to natural spoken explanations of research, audits, and complex topics.",
+  "version": "1.0.1",
+  "description": "Adds a one-click speaker icon beneath Antigravity replies so your agent talks you through research, audits, and complex explanations in plain English—works with zero API key plus optional Gemini 3.8 Flash TTS.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Joel Audu",
