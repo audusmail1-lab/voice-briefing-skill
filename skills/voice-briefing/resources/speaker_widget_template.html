@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    @keyframes vb-wave {
+      0%, 100% { transform: scaleY(0.35); }
+      50% { transform: scaleY(1); }
+    }
+    .vb-bar { transform-origin: center; }
+    .vb-playing .vb-bar { animation: vb-wave 0.9s ease-in-out infinite; }
+    .vb-playing .vb-bar:nth-child(2) { animation-delay: 0.15s; }
+    .vb-playing .vb-bar:nth-child(3) { animation-delay: 0.3s; }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div id="vb-root" class="py-2.5 border-y border-[var(--card-border)] space-y-2 min-w-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <button
+        id="vb-play"
+        type="button"
+        aria-label="Play voice explanation"
+        class="shrink-0 w-10 h-10 rounded-full flex items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 active:scale-95 transition cursor-pointer"
+      >
+        <svg id="vb-icon-speaker" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <span id="vb-icon-wave" class="hidden items-center justify-center gap-0.5 h-4" aria-hidden="true">
+          <span class="vb-bar w-0.5 h-3.5 rounded-full bg-current"></span>
+          <span class="vb-bar w-0.5 h-4 rounded-full bg-current"></span>
+          <span class="vb-bar w-0.5 h-2.5 rounded-full bg-current"></span>
+        </span>
+      </button>
+
+      <div class="flex-1 min-w-0 space-y-1">
+        <div class="flex items-center justify-between gap-2 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs font-semibold truncate text-[var(--foreground)]">__TITLE__</span>
+            <span id="vb-engine" class="hidden sm:inline-block shrink-0 text-xs px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)]">__ENGINE_LABEL__</span>
+          </div>
+          <span id="vb-time" class="shrink-0 font-mono text-xs tabular-nums text-[var(--muted-foreground)]">0:00 / --:--</span>
+        </div>
+
+        <button
+          id="vb-track"
+          type="button"
+          aria-label="Seek audio position"
+          class="w-full h-2 rounded-full bg-[var(--card)] border border-[var(--border)] overflow-hidden flex items-center cursor-pointer p-0"
+        >
+          <div id="vb-fill" class="h-full bg-[var(--primary)] rounded-full transition-[width] duration-100" style="width: 0%;"></div>
+        </button>
+      </div>
+
+      <div class="shrink-0 flex items-center gap-1.5">
+        <button
+          id="vb-speed"
+          type="button"
+          title="Change playback speed"
+          class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-xs font-mono tabular-nums text-[var(--foreground)] hover:opacity-85 transition cursor-pointer"
+        >1×</button>
+        <button
+          id="vb-script-btn"
+          type="button"
+          aria-expanded="false"
+          class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition cursor-pointer"
+        >Script</button>
+      </div>
+    </div>
+
+    <div id="vb-script-box" class="hidden pt-2 border-t border-[var(--card-border)]">
+      <p id="vb-script-text" class="text-xs leading-relaxed text-[var(--muted-foreground)]"></p>
+      <p id="vb-engine-mobile" class="sm:hidden mt-1.5 text-xs text-[var(--muted-foreground)] opacity-80">__ENGINE_LABEL__</p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const AUDIO_DATA_URI = "__AUDIO_DATA_URI__";
+      const SPOKEN_SCRIPT = __SPOKEN_SCRIPT_JSON__;
+      const speeds = [1, 1.25, 1.5];
+
+      const root = document.getElementById('vb-root');
+      const playBtn = document.getElementById('vb-play');
+      const iconSpeaker = document.getElementById('vb-icon-speaker');
+      const iconWave = document.getElementById('vb-icon-wave');
+      const timeEl = document.getElementById('vb-time');
+      const trackEl = document.getElementById('vb-track');
+      const fillEl = document.getElementById('vb-fill');
+      const speedBtn = document.getElementById('vb-speed');
+      const scriptBtn = document.getElementById('vb-script-btn');
+      const scriptBox = document.getElementById('vb-script-box');
+      const scriptText = document.getElementById('vb-script-text');
+      const engineEl = document.getElementById('vb-engine');
+      const engineMobileEl = document.getElementById('vb-engine-mobile');
+
+      scriptText.textContent = SPOKEN_SCRIPT;
+
+      let speedIdx = 0;
+      let playing = false;
+      let useSpeechFallback = !AUDIO_DATA_URI || !AUDIO_DATA_URI.startsWith('data:audio/');
+      let speechTimer = null;
+      let speechStart = 0;
+      const estDuration = Math.max(4, Math.round((SPOKEN_SCRIPT.split(/\s+/).length / 2.6)));
+
+      const fmt = (sec) => {
+        if (!Number.isFinite(sec) || sec < 0) return '0:00';
+        const s = Math.floor(sec);
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      };
+
+      let audio = null;
+      if (!useSpeechFallback) {
+        audio = new Audio(AUDIO_DATA_URI);
+        audio.preload = 'metadata';
+        audio.addEventListener('loadedmetadata', () => {
+          timeEl.textContent = fmt(0) + ' / ' + fmt(audio.duration);
+        });
+        audio.addEventListener('timeupdate', () => {
+          if (!audio.duration) return;
+          fillEl.style.width = Math.min(100, (audio.currentTime / audio.duration) * 100) + '%';
+          timeEl.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+        });
+        audio.addEventListener('ended', () => {
+          setPlaying(false);
+          fillEl.style.width = '100%';
+        });
+        audio.addEventListener('error', () => {
+          useSpeechFallback = true;
+          engineEl.textContent = 'Browser Speech';
+          engineMobileEl.textContent = 'Browser Speech';
+          timeEl.textContent = '0:00 / ~' + fmt(estDuration);
+          setPlaying(false);
+        });
+      } else {
+        timeEl.textContent = '0:00 / ~' + fmt(estDuration);
+      }
+
+      function setPlaying(next) {
+        playing = next;
+        root.classList.toggle('vb-playing', next);
+        iconSpeaker.classList.toggle('hidden', next);
+        iconWave.classList.toggle('hidden', !next);
+        iconWave.classList.toggle('flex', next);
+        playBtn.setAttribute('aria-label', next ? 'Pause voice explanation' : 'Play voice explanation');
+      }
+
+      function stopSpeech() {
+        if (speechTimer) { clearInterval(speechTimer); speechTimer = null; }
+        try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (_) {}
+      }
+
+      function pickVoice() {
+        try {
+          const list = window.speechSynthesis.getVoices() || [];
+          return list.find((v) => /Samantha|Daniel|Ava|Zoe|Siri|Google US English/i.test(v.name)) ||
+                 list.find((v) => /^en(-|_)/i.test(v.lang)) || null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function startSpeech() {
+        stopSpeech();
+        if (!window.speechSynthesis) {
+          timeEl.textContent = 'Audio unavailable';
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(SPOKEN_SCRIPT);
+        utter.rate = speeds[speedIdx];
+        const v = pickVoice();
+        if (v) utter.voice = v;
+        utter.onend = () => {
+          stopSpeech();
+          setPlaying(false);
+          fillEl.style.width = '100%';
+          timeEl.textContent = '~' + fmt(estDuration) + ' / ~' + fmt(estDuration);
+        };
+        utter.onerror = () => { stopSpeech(); setPlaying(false); };
+        speechStart = Date.now();
+        setPlaying(true);
+        speechTimer = setInterval(() => {
+          const elapsed = ((Date.now() - speechStart) / 1000) * speeds[speedIdx];
+          fillEl.style.width = Math.min(96, (elapsed / estDuration) * 100) + '%';
+          timeEl.textContent = fmt(elapsed) + ' / ~' + fmt(estDuration);
+        }, 150);
+        window.speechSynthesis.speak(utter);
+      }
+
+      playBtn.addEventListener('click', () => {
+        if (useSpeechFallback) {
+          if (playing) { stopSpeech(); setPlaying(false); }
+          else startSpeech();
+          return;
+        }
+        if (playing) {
+          audio.pause();
+          setPlaying(false);
+        } else {
+          if (audio.duration && audio.currentTime >= audio.duration - 0.1) audio.currentTime = 0;
+          audio.playbackRate = speeds[speedIdx];
+          audio.play().then(() => setPlaying(true)).catch(() => {
+            useSpeechFallback = true;
+            engineEl.textContent = 'Browser Speech';
+            engineMobileEl.textContent = 'Browser Speech';
+            startSpeech();
+          });
+        }
+      });
+
+      trackEl.addEventListener('click', (e) => {
+        if (useSpeechFallback || !audio || !audio.duration) return;
+        const rect = trackEl.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        audio.currentTime = ratio * audio.duration;
+      });
+
+      speedBtn.addEventListener('click', () => {
+        speedIdx = (speedIdx + 1) % speeds.length;
+        const rate = speeds[speedIdx];
+        speedBtn.textContent = rate + '×';
+        if (audio) audio.playbackRate = rate;
+        if (useSpeechFallback && playing) startSpeech();
+      });
+
+      scriptBtn.addEventListener('click', () => {
+        const open = scriptBox.classList.toggle('hidden') === false;
+        scriptBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    })();
+  </script>
+</body>
+</html>

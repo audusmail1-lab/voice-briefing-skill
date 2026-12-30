@@ -1,0 +1,21 @@
+{
+  "name": "voice-briefing",
+  "displayName": "Voice Briefing",
+  "version": "1.0.0",
+  "description": "Adds a one-click inline Speaker Icon audio player beneath Antigravity replies so you can listen to natural spoken explanations of research, audits, and complex topics.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Joel Audu",
+    "url": "https://github.com/audusmail1-lab"
+  },
+  "homepage": "https://github.com/audusmail1-lab/voice-briefing-skill",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/audusmail1-lab/voice-briefing-skill"
+  },
+  "suggestedPrompts": [
+    "Summarize this research report and attach a clickable voice briefing",
+    "Audit this codebase for bugs and talk me through the findings out loud",
+    "Explain how this algorithm works with an inline speaker icon"
+  ]
+}
